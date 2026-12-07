@@ -5,7 +5,7 @@ import { toast } from '../components/Toast'
 import { Badge, Button, Spinner } from '../components/ui'
 import type { ScenarioEntry, VerifyReport } from '../types'
 
-const SCENARIO_META: { key: string; title: string; desc: string; contractPath?: string }[] = [
+const SCENARIO_META: { key: string; title: string; desc: string; contractPath?: string; renewal?: boolean }[] = [
   { key: 'scale_paths', title: '百条规模 · 双路字数 · 真实包回读', desc: '100 条每条 100 字；整稿初稿 10000 + 五轮各 10000 = 60000；增量初稿 10000 + 五轮改文 1000 = 11000；清基线后补 10000 整稿。' },
   { key: 'story_definition_swap', title: '演示1 偷换交付日定义', desc: '对方只改违约期限 15→30，同包偷换 delivery_date 2027-06-30→2027-09-30 与定义条款；同屏显示内容差异、变量使用位置与 cl_breach/cl_accept→cl_def 受影响引用；多操作原子性反例。' },
   { key: 'delete_definition', title: '演示2 删除被引用定义', desc: '删除 cl_def 后立即报 ≥2 处 E_DANGLING_REF，发送被 INTEGRITY_BLOCKED；改写引用解决后重新审核批准才发送成功，回读无悬空。' },
@@ -14,6 +14,14 @@ const SCENARIO_META: { key: string; title: string; desc: string; contractPath?: 
   { key: 'leak_check', title: '演示5 内部备注泄露尝试', desc: '写入含 LEAK-MARKER 的法务私域备注；以对方账号扫描合同详情、列表、全部包载荷、原始包行、快照行与时间线，零命中；越权写法务/改条款/批准均 403。' },
   { key: 'accept_then_change', title: '演示6 同稿接受→一方再改→重置→还原→再定稿', desc: '双方接受同一 H1 进入待定稿；下载不产生接受；旧接受可还原 15 日旧稿；对方改变量后状态退回协商、旧接受被取代但事实保留；重新收敛后定稿并绑定新接受。' },
   { key: 'withdraw_exit', title: '补充 撤回与退出', desc: '未齐接受可撤回提案，已发送事实与对方回应保留，已撤回包不能被应用；任一方可退出，合同 terminated 后写操作被冻结。' },
+  { key: 'renewal_early', title: '续约·早发（第10日发/第11日送达）', renewal: true, desc: '窗口第10–20个对方工作日、末日包含；早发第10日发出、第11日正常送达满足不续；第17日改主意须请求对方同意撤销，未同意前已送达效力保留。' },
+  { key: 'renewal_late', title: '续约·晚发（第18日发/第19日送达）', renewal: true, desc: '晚发留到距末日还余2个对方工作日的第18日执行点；第17日业务决定继续合作可停止尚未发出的动作（发件前撤销批准）。' },
+  { key: 'renewal_late_refuse_remedy', title: '续约·末日拒收后第20日补办', renewal: true, desc: '晚发首次第19日被明确拒收，须在第20日（末日包含）内对原通知号补获合格送达；否则无送达证据、列可能自动续约，不得把接口已接受当送达。' },
+  { key: 'renewal_outside_window', title: '续约·窗口外提前发送被拒', renewal: true, desc: '第9日（窗口前）执行器拒绝提前发送；到期日早于窗口末日不自洽被拒；日历未覆盖月份拒绝猜节假日；改正到窗口内即正常送达。' },
+  { key: 'renewal_other_calendar', title: '续约·不同对方日历', renewal: true, desc: '同一到期日、宏基历与明江历固定虚构工作日表不同，第10/第18个对方工作日随之平移；按明江历在其计划点发出、下一明江工作日送达合格。' },
+  { key: 'renewal_unknown_deadline', title: '续约·未知回执跨末日', renewal: true, desc: '第19日发出、收件端回执“未知”不等于送达；未知不能换号轰炸，先按原通知号查；跨末日后列可能自动续约/仍待核，不认定有效不续。' },
+  { key: 'renewal_cancel_restore', title: '续约·批准撤回与发件同刻/送达后恢复', renewal: true, desc: '发件前撤销批准零外部动作；发件动作已产生后同刻撤回被拒；有效送达后申请恢复须对方另行同意，合意恢复后不得再认定有效不续。' },
+  { key: 'renewal_correction', title: '续约·送达判据/日历更正', renewal: true, desc: '更正送达判据只影响尚未结定的通知并提示已发风险；历史送达证明保原判据内容，结果认定与更正解耦、仍可依历史证据认定。' },
 ]
 
 export default function DemoPage() {
@@ -58,11 +66,11 @@ export default function DemoPage() {
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={() => nav('/')}>返回工作台</Button>
-          <Button onClick={runAll} disabled={running}>{running ? '正在执行 64 项检查…' : '🚀 运行全部自检（64 项）'}</Button>
+          <Button onClick={runAll} disabled={running}>{running ? '正在执行 111 项检查…' : '🚀 运行全部自检（111 项）'}</Button>
         </div>
       </div>
 
-      {running && <div className="card card-pad"><Spinner label="正在运行双路规模计量与八个场景（约数秒）…" /></div>}
+      {running && <div className="card card-pad"><Spinner label="正在运行双路规模计量与十七个场景（约数秒）…" /></div>}
 
       {report && (
         <>
@@ -87,7 +95,7 @@ export default function DemoPage() {
             <div className="card-title">自检场景结果（点击展开每项检查与明细）</div>
             {report.scenarios.map((s) => (
               <ScenarioBlock key={s.key} s={s} open={!!openKeys[s.key]} onToggle={() => setOpenKeys((m) => ({ ...m, [s.key]: !m[s.key] }))}
-                onOpenContract={(cid) => nav(`/contract/${cid}/inbox`)} />
+                onOpenContract={(cid) => nav(`/contract/${cid}/${SCENARIO_META.find((x) => x.key === s.key)?.renewal ? 'renewal' : 'inbox'}`)} />
             ))}
           </div>
         </>
@@ -126,9 +134,11 @@ export default function DemoPage() {
                     {s.result?.contract_id && (
                       <div className="check-row">
                         <span className="check-icon check-ok">→</span>
-                        <div><Button size="sm" variant="primary" onClick={() => nav(`/contract/${s.result.contract_id}/inbox`)}>打开该演示合同（对方收件端）</Button>
-                          {' '}<Button size="sm" variant="secondary" onClick={() => nav(`/contract/${s.result.contract_id}/edit`)}>编辑页</Button>
-                          {' '}<Button size="sm" variant="secondary" onClick={() => nav(`/contract/${s.result.contract_id}/final`)}>定稿/还原</Button>
+                        <div><Button size="sm" variant="primary" onClick={() => nav(`/contract/${s.result.contract_id}/${m.renewal ? 'renewal' : 'inbox'}`)}>{m.renewal ? '打开续约办理' : '打开该演示合同（对方收件端）'}</Button>
+                          {m.renewal
+                            ? <>{' '}<Button size="sm" variant="secondary" onClick={() => nav(`/contract/${s.result.contract_id}/renewal?tab=outcome`)}>结果认定</Button></>
+                            : <>{' '}<Button size="sm" variant="secondary" onClick={() => nav(`/contract/${s.result.contract_id}/edit`)}>编辑页</Button>
+                              {' '}<Button size="sm" variant="secondary" onClick={() => nav(`/contract/${s.result.contract_id}/final`)}>定稿/还原</Button></>}
                         </div>
                       </div>
                     )}
@@ -143,9 +153,9 @@ export default function DemoPage() {
       <div className="card card-pad mt-16">
         <div className="card-title">命令行验证</div>
         <p style={{ fontSize: 13, lineHeight: 1.9, color: 'var(--ink-2)' }}>
-          后端进程内电池：<code className="mono">cd backend &amp;&amp; .venv/bin/python -m app.verifier</code>（当前应为 64/64）<br />
-          HTTP 端到端（含真实外部视角泄露扫描）：先启动 <code className="mono">.venv/bin/uvicorn app.main:app --port 8000</code>，再运行
-          <code className="mono"> python scripts/verify_http.py</code>（当前 25/25）。<br />
+          后端进程内电池：<code className="mono">cd backend &amp;&amp; .venv/bin/python -m app.verifier</code>（当前应为 111/111）<br />
+          HTTP 端到端（含真实外部视角泄露扫描与续约全流程）：先启动 <code className="mono">.venv/bin/uvicorn app.main:app --port 8000</code>，再运行
+          <code className="mono"> python scripts/verify_http.py</code>（当前 51/51）。<br />
           Docker 一键：<code className="mono">docker compose up --build</code>，访问 http://localhost:8000 。
         </p>
       </div>
@@ -200,7 +210,7 @@ function ScenarioBlock({ s, open, onToggle, onOpenContract }: { s: ScenarioEntry
             </div>
           ))}
           {cid && <div className="check-row"><span className="check-icon check-ok">→</span>
-            <div><Button size="sm" variant="primary" onClick={() => onOpenContract(cid)}>打开演示合同收件端 →</Button></div>
+            <div><Button size="sm" variant="primary" onClick={() => onOpenContract(cid)}>{meta?.renewal ? '打开续约办理 →' : '打开演示合同收件端 →'}</Button></div>
           </div>}
         </div>
       )}

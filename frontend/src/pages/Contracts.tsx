@@ -15,6 +15,20 @@ const STATUS_TONE: Record<string, any> = {
   terminated: 'red',
 }
 
+const RENEWAL_STATUS_TONE: Record<string, any> = {
+  delivered: 'green', effective_non_renew: 'green', approved_pending_send: 'amber',
+  sent_waiting: 'blue', refused: 'red', unknown: 'amber', expired_no_proof: 'red',
+  pending_review: 'amber', auto_renewed: 'gray', restored: 'purple', cancelled_before_send: 'gray',
+}
+const RENEWAL_NOTICE_LABEL: Record<string, string> = {
+  approved_pending_send: '待发出', sent_waiting: '待送达', delivered: '已送达',
+  refused: '被拒收', unknown: '未知回执', expired_no_proof: '窗口错过无证据',
+  cancelled_before_send: '发件前已撤销', restored: '已恢复',
+}
+const RENEWAL_OUTCOME_LABEL: Record<string, string> = {
+  effective_non_renew: '有效不续', auto_renewed: '已续约', pending_review: '仍待核',
+}
+
 export default function Contracts() {
   const { account } = useAuth()
   const nav = useNavigate()
@@ -109,6 +123,11 @@ export default function Contracts() {
                 {c.readiness_ready
                   ? <Badge tone="green">双方同稿已接受</Badge>
                   : <Badge tone="gray">接受未齐备</Badge>}
+                {c.renewal?.has_terms && (
+                  <Badge tone={RENEWAL_STATUS_TONE[c.renewal.outcome || c.renewal.notice_status || ''] || 'purple'}>
+                    到期 {c.renewal.expiry_date}{c.renewal.outcome ? ` · ${RENEWAL_OUTCOME_LABEL[c.renewal.outcome] || c.renewal.outcome}` : c.renewal.notice_status ? ` · ${RENEWAL_NOTICE_LABEL[c.renewal.notice_status] || c.renewal.notice_status}` : ''}
+                  </Badge>
+                )}
                 {c.demo_tag && <Badge tone="purple">演示:{c.demo_tag}</Badge>}
                 <span className="muted" style={{ fontSize: 11.5, marginLeft: 'auto' }}>{fmtTime(c.updated_at)}</span>
               </div>
@@ -121,6 +140,10 @@ export default function Contracts() {
                 <Button size="sm" variant="secondary" onClick={() => nav(`/contract/${c.id}/compare`)}>对照</Button>
                 <Button size="sm" variant={c.status === 'ready_to_finalize' || c.status === 'finalized' ? 'success' : 'secondary'}
                   onClick={() => nav(`/contract/${c.id}/final`)}>定稿预览</Button>
+                {!isCounter && (
+                  <Button size="sm" variant={c.renewal?.has_terms ? 'secondary' : 'primary'}
+                    onClick={() => nav(`/contract/${c.id}/renewal`)}>续约办理</Button>
+                )}
               </div>
             </div>
           ))}

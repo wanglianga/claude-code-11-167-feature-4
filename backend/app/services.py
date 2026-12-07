@@ -12,6 +12,7 @@ from typing import Any
 from . import protocol as P
 from .db import (
     INTERNAL_ROLES,
+    RENEWAL_TABLES,
     ROLE_APPROVER,
     ROLE_COUNTER,
     ROLE_LEGAL,
@@ -24,14 +25,8 @@ from .db import (
     row_to_dict,
 )
 
-
-class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, details: Any = None):
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.message = message
-        self.details = details or {}
+# 错误类型下沉到 errors.py，避免与 renewal.py 形成循环导入；这里再导出以保持既有调用点兼容。
+from .errors import ApiError  # noqa: F401
 
 
 # --------------------------------------------------------------------------- #
@@ -175,6 +170,45 @@ def seed_story_contract(conn) -> str:
     return cid
 
 
+def seed_renewal_contract(conn) -> str | None:
+    """种子一份“到期续约办理”示范合同：真实录入双方确认的到期日与工作日窗。
+
+    仅建立合同 + 续约条款（不预置业务决定），让评审进入续约页即可按四步办理；
+    全部为虚构商业约定。返回合同 id（已存在则跳过）。
+    """
+    from . import renewal as R
+    if conn.execute("SELECT 1 FROM contracts WHERE code='CT-2026-RENEW'").fetchone():
+        return None
+    ts = now_iso()
+    cid = "ct_renew_001"
+    doc = P.story_doc()
+    conn.execute(
+        "INSERT INTO contracts(id,code,title,party_a,party_b,status,owner_id,base_snapshot_id,"
+        "work_revision,demo_tag,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (cid, "CT-2026-RENEW", "宏基产业园工程合同（到期续约办理示范）", P.STORY_PARTY_A, P.STORY_PARTY_B,
+         "finalized", "acc_officer", None, 1, None, ts, ts),
+    )
+    _persist_doc_as_working(conn, cid, doc)
+    snap = _insert_snapshot(conn, cid, side="A", author_id="acc_officer", kind="seed", doc=doc,
+                            note="续约办理示范合同（虚构）")
+    conn.execute("UPDATE contracts SET base_snapshot_id=? WHERE id=?", (snap["id"], cid))
+    conn.execute(
+        "INSERT INTO inbox_state(contract_id,recipient_side,current_snapshot_id,baseline_hash,cleared,updated_at) "
+        "VALUES (?,?,?,?,?,?)", (cid, "B", None, None, 0, ts))
+    add_fact(conn, cid, "contract_seeded", account_id="acc_officer", side="A",
+             detail={"template": "renewal_seed", "code": "CT-2026-RENEW",
+                     "note": "到期续约通知办理示范：先录入期限与工作日窗，再由业务负责人决定"}, created_at=ts)
+    # 直接写入续约条款（默认早发策略、宏基历、第10–20个对方工作日）
+    conn.execute(
+        "INSERT OR REPLACE INTO renewal_terms(contract_id,calendar,expiry_date,window_start_day,window_end_day,"
+        "delivery_rule,send_strategy,receiver_script_json,version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (cid, "hongji", "2026-12-31", 10, 20, R.DEFAULT_DELIVERY_RULE, "early", "[]", 1, ts, ts))
+    add_fact(conn, cid, "renewal_terms_set", account_id="acc_officer", side="A",
+             detail={"calendar": "hongji", "expiry": "2026-12-31", "window": [10, 20],
+                     "strategy": "early", "version": 1, "delivery_rule": R.DEFAULT_DELIVERY_RULE}, created_at=ts)
+    return cid
+
+
 # --------------------------------------------------------------------------- #
 # 合同列表 / 详情（角色塑形）
 # --------------------------------------------------------------------------- #
@@ -257,6 +291,7 @@ def _package_brief(conn, p: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_contracts(actor: dict[str, Any]) -> list[dict[str, Any]]:
+    from .renewal import renewal_badge
     conn = connect()
     try:
         rows = conn.execute("SELECT * FROM contracts ORDER BY created_at DESC, rowid DESC").fetchall()
@@ -282,6 +317,7 @@ def list_contracts(actor: dict[str, Any]) -> list[dict[str, Any]]:
                 "created_at": c["created_at"], "updated_at": c["updated_at"],
                 "package_count": pkg_count, "unread_count": inbound_unread,
                 "readiness_ready": rd["ready"], "current_hash": (rd["hash"] or "")[:12],
+                "renewal": renewal_badge(c["id"]),
             })
         return out
     finally:
@@ -289,11 +325,13 @@ def list_contracts(actor: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def contract_detail(actor: dict[str, Any], cid: str) -> dict[str, Any]:
+    from .renewal import renewal_badge
     conn = connect()
     try:
         c = get_contract_row(conn, cid)
         readiness = _readiness(conn, cid)
         tl = timeline(conn, cid, actor)
+        renewal = renewal_badge(cid)
         if actor["role"] == ROLE_COUNTER:
             inbox = conn.execute("SELECT * FROM inbox_state WHERE contract_id=?", (cid,)).fetchone()
             pkgs = [_package_brief(conn, dict(r)) for r in conn.execute(
@@ -308,6 +346,7 @@ def contract_detail(actor: dict[str, Any], cid: str) -> dict[str, Any]:
                                                     "current_snapshot_id": None, "baseline_hash": None},
                 "packages": pkgs,
                 "timeline": tl,
+                "renewal": renewal,
                 "external_notice": "对方模拟端仅可见交换文书与接受/拒绝事实；我方内部备注与审核记录不可见。",
             }
         clauses = [dict(r) for r in conn.execute(
@@ -355,6 +394,7 @@ def contract_detail(actor: dict[str, Any], cid: str) -> dict[str, Any]:
             "final": dict(final) if final else None,
             "inbound_packages": inbound,
             "outbound_packages": outbound,
+            "renewal": renewal,
         }
     finally:
         conn.close()
@@ -426,7 +466,9 @@ def reset_demo_data() -> dict[str, int]:
                                ("snapshots", "contract_id"), ("packages", "contract_id"),
                                ("acceptances", "contract_id"), ("rejections", "contract_id"),
                                ("facts", "contract_id"), ("inbox_state", "contract_id"),
-                               ("final_contracts", "contract_id")):
+                               ("final_contracts", "contract_id")) + tuple(
+                (t, "contract_id") for t in RENEWAL_TABLES
+            ):
                 conn.execute(f"DELETE FROM {table} WHERE {col}=?", (cid,))
             conn.execute("DELETE FROM contracts WHERE id=?", (cid,))
         conn.commit()

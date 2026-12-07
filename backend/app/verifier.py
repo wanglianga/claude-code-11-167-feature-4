@@ -665,13 +665,22 @@ SCENARIOS = [
 ]
 
 
+def _renewal_scenarios() -> list[tuple[str, str, Any]]:
+    from . import renewal_demo
+    return list(renewal_demo.SCENARIOS)
+
+
+def all_scenarios() -> list[tuple[str, str, Any]]:
+    return SCENARIOS + _renewal_scenarios()
+
+
 def run_verification(reset: bool = True) -> dict[str, Any]:
     started = now_iso()
     if reset:
         S.reset_demo_data()
     a = _actors()
     report: dict[str, Any] = {"ok": True, "started_at": started, "scenarios": [], "metrics": {}}
-    for key, title, fn in SCENARIOS:
+    for key, title, fn in all_scenarios():
         chk = Check()
         entry: dict[str, Any] = {"key": key, "title": title, "ok": False, "checks": [], "error": None}
         try:
@@ -696,7 +705,7 @@ def run_one(name: str) -> dict[str, Any]:
     S.reset_demo_data()
     a = _actors()
     chk = Check()
-    for key, title, fn in SCENARIOS:
+    for key, title, fn in all_scenarios():
         if key == name:
             if key == "scale_paths":
                 result = fn(chk)

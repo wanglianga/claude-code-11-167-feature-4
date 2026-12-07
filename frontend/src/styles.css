@@ -365,6 +365,58 @@ textarea { resize: vertical; line-height: 1.7; }
 
 .role-notice { border-radius: 12px; padding: 26px; text-align: center; background: #fff; border: 1px dashed var(--line-strong); }
 
+/* ---------- 续约 / 不续约通知办理 ---------- */
+.renewal-boundary {
+  background: linear-gradient(120deg, #fef3e3, #fdf6ea); border: 1px solid #f0d9b5; color: #92400e;
+  border-radius: 10px; padding: 10px 14px; font-size: 12.8px; margin-bottom: 14px; line-height: 1.7;
+}
+.renewal-statusbar {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px;
+}
+.renewal-chip {
+  background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 5px; box-shadow: var(--shadow); font-size: 12px;
+}
+.renewal-chip .badge { align-self: flex-start; }
+.renewal-callout {
+  background: #f8fafc; border: 1px solid var(--line); border-left: 3px solid var(--brand);
+  border-radius: 9px; padding: 10px 12px; font-size: 12.8px; line-height: 1.7; color: var(--ink-2);
+}
+.window-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.window-day {
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; background: #fff; position: relative;
+  font-size: 12px; line-height: 1.4;
+}
+.window-day-start { background: #eef4ff; border-color: #cdddfb; }
+.window-day-end { background: #fdf3e3; border-color: #f0d9b5; }
+.window-day-plan { background: var(--green-soft); border-color: #bbf7d0; box-shadow: inset 3px 0 0 var(--green); }
+.wd-no { font-weight: 700; color: var(--ink-2); }
+.wd-date { font-family: var(--mono); font-size: 11.5px; }
+.wd-tag { position: absolute; top: 5px; right: 6px; font-size: 10px; background: var(--green); color: #fff; border-radius: 5px; padding: 0 5px; }
+.wd-tag-end { background: var(--amber); }
+
+.renewal-exec { border-top: 1px dashed var(--line); padding-top: 12px; }
+.renewal-exec input[type=date] { max-width: 180px; }
+.restoration-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.boundary-list { margin: 0; padding-left: 18px; font-size: 12.8px; line-height: 1.9; color: var(--ink-2); }
+
+.outcome-card {
+  border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 13px; background: #fbfcfe;
+  text-align: left; cursor: pointer; font-family: inherit; transition: all .15s; display: flex; flex-direction: column; gap: 6px;
+}
+.outcome-card:hover:not(:disabled) { border-color: var(--brand); transform: translateY(-1px); }
+.outcome-card.active { border-color: var(--brand); box-shadow: 0 4px 14px rgba(29,78,216,.12); background: #fff; }
+.outcome-card:disabled { opacity: .6; cursor: not-allowed; }
+.outcome-green.active { border-color: var(--green); background: var(--green-soft); }
+.outcome-amber.active { border-color: var(--amber); background: var(--amber-soft); }
+.oc-title { font-weight: 800; font-size: 14.5px; }
+.oc-desc { font-size: 12px; color: var(--ink-3); line-height: 1.5; }
+.oc-badge { font-size: 11.5px; color: var(--brand-dark); font-weight: 600; }
+
+@media (max-width: 1200px) {
+  .renewal-statusbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 1280px) {
   .editor-layout { grid-template-columns: 260px minmax(0, 1fr); }
   .editor-col-right { grid-column: 1 / -1; position: static; max-height: none; }

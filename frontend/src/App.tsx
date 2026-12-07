@@ -9,6 +9,7 @@ import ReviewPage from './pages/Review'
 import Inbox from './pages/Inbox'
 import ComparePage from './pages/Compare'
 import FinalPage from './pages/Final'
+import RenewalPage from './pages/Renewal'
 import DemoPage from './pages/Demo'
 import { Spinner } from './components/ui'
 
@@ -77,6 +78,7 @@ export default function App() {
         <Route path="/contract/:cid/inbox" element={<Inbox />} />
         <Route path="/contract/:cid/compare" element={<ComparePage />} />
         <Route path="/contract/:cid/final" element={<FinalPage />} />
+        <Route path="/contract/:cid/renewal" element={<RenewalPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <div className="footer-note">

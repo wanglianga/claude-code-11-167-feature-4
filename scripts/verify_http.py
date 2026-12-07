@@ -117,6 +117,76 @@ def main() -> int:
                        account="acc_counter", raw=True)
         check("对方下载原始包为 200 且无泄露", st == 200 and MARKER not in raw, f"status={st}")
 
+    print("\n== 续约 / 不续约通知办理（HTTP 全流程） ==")
+    st, cals = call("GET", "/api/renewal/calendars")
+    check("续约日历字典接口 200 且含两套固定虚构日历", st == 200 and len(cals.get("calendars", {})) >= 2, f"status={st}")
+    st, prev = call("POST", "/api/renewal/preview", account="acc_officer",
+                    body={"calendar": "hongji", "expiry_date": "2026-12-31", "send_strategy": "early"})
+    plan = (prev or {}).get("plan", {})
+    check("早发窗口核算：末日=第20个对方工作日(2026-12-30)、计划发件=第10个对方工作日(2026-12-15)",
+          st == 200 and plan.get("window_end") == "2026-12-30" and plan.get("planned_send_date") == "2026-12-15",
+          f"status={st} plan={plan.get('planned_send_date')}/{plan.get('window_end')}")
+    st, prevl = call("POST", "/api/renewal/preview", account="acc_officer",
+                     body={"calendar": "hongji", "expiry_date": "2026-12-31", "send_strategy": "late"})
+    planl = (prevl or {}).get("plan", {})
+    check("晚发窗口核算：计划发件=距末日还余2个对方工作日的第18日(2026-12-28)",
+          st == 200 and planl.get("planned_send_date") == "2026-12-28", f"plan={planl.get('planned_send_date')}")
+    st, prevu = call("POST", "/api/renewal/preview", account="acc_officer",
+                     body={"calendar": "hongji", "expiry_date": "2027-03-31", "send_strategy": "early"})
+    check("日历未覆盖月份拒绝猜节假日（E_CALENDAR_NOT_COVERED/422）",
+          st == 422 and prevu.get("error", {}).get("code") == "E_CALENDAR_NOT_COVERED", f"status={st}")
+
+    # 新建独立合同跑一遍（避免反复验证时改动种子合同状态）：期限 -> 决定 -> 批准 -> 发件 -> 回执 -> 认定
+    st, cd = call("POST", "/api/contracts", account="acc_officer",
+                  body={"template": "story", "title": "HTTP续约验证合同", "demo_tag": "verify_http_renewal"})
+    rcid = (cd or {}).get("contract", {}).get("id")
+    check("为 HTTP 续约验证新建合同", st == 200 and rcid, f"status={st}")
+    if rcid:
+        st, _tm = call("POST", f"/api/contracts/{rcid}/renewal/terms", account="acc_officer",
+                       body={"calendar": "hongji", "expiry_date": "2026-12-31", "window_start_day": 10,
+                             "window_end_day": 20, "send_strategy": "early"})
+        check("录入双方确认的到期日与工作日窗（早发）", st == 200, f"status={st}")
+        st, rv = call("GET", f"/api/contracts/{rcid}/renewal", account="acc_officer")
+        check("续约总览：计划发件=第10个对方工作日 2026-12-15，末日 2026-12-30",
+              st == 200 and rv.get("plan", {}).get("planned_send_date") == "2026-12-15"
+              and rv.get("plan", {}).get("window_end") == "2026-12-30", f"status={st}")
+        st, _d = call("POST", f"/api/contracts/{rcid}/renewal/decision", account="acc_approver",
+                      body={"intent": "non_renew", "decided_on": "2026-12-15"})
+        check("业务负责人可作出不续约决定", st == 200, f"status={st}")
+        st, _t = call("POST", f"/api/contracts/{rcid}/renewal/decision", account="acc_counter",
+                      body={"intent": "non_renew"})
+        check("对方账号不能作出业务决定（403）", st == 403 and _t.get("error", {}).get("code") == "FORBIDDEN_ROLE",
+              f"status={st}")
+        st, early = call("POST", f"/api/contracts/{rcid}/renewal/run-executor", account="acc_officer",
+                         body={"on_date": "2026-12-15"})
+        check("未获管理员批准时执行器不发送（无待发通知，NO_NOTICE）",
+              st == 409 and early.get("error", {}).get("code") == "NO_NOTICE",
+              f"status={st} code={early.get('error', {}).get('code')}")
+        st, _a = call("POST", f"/api/contracts/{rcid}/renewal/approve", account="acc_officer", body={})
+        n = (_a or {}).get("notice") or {}
+        check("管理员核依据批准后生成待发通知（approved_pending_send）",
+              st == 200 and n.get("status") == "approved_pending_send", f"status={st} notice={n.get('status')}")
+        st, _r = call("POST", f"/api/contracts/{rcid}/renewal/run-executor", account="acc_officer",
+                      body={"on_date": "2026-12-15"})
+        check("早发：第10日实际发出（发出≠送达）",
+              st == 200 and _r.get("executor", {}).get("action") == "sent", f"status={st} act={_r.get('executor')}")
+        st, _c = call("POST", f"/api/contracts/{rcid}/renewal/receiver-tick", account="acc_counter",
+                      body={"on_date": "2026-12-16"})
+        n2 = (_c or {}).get("overview", {}).get("notice", {})
+        check("早发：第11个对方工作日 2026-12-16 真实送达且合格",
+              st == 200 and n2.get("status") == "delivered" and n2.get("valid_delivery_attempt")
+              and n2.get("attempts", [{}])[-1].get("result_on") == "2026-12-16",
+              f"status={st} notice={n2.get('status')}")
+        st, _q = call("POST", f"/api/contracts/{rcid}/renewal/query-status", account="acc_officer", body={})
+        check("可按原通知号查询原结果", st == 200 and _q.get("notice_no") == n2.get("notice_no"), f"status={st}")
+        st, _o = call("POST", f"/api/contracts/{rcid}/renewal/adjudicate", account="acc_officer",
+                      body={"outcome": "effective_non_renew"})
+        check("合约管理员认定有效不续并给出下一步", st == 200 and _o.get("outcome", {}).get("outcome") == "effective_non_renew",
+              f"status={st}")
+        st, _x = call("POST", f"/api/contracts/{rcid}/renewal/adjudicate", account="acc_counter",
+                      body={"outcome": "effective_non_renew"})
+        check("对方账号不能认定合同结果（403）", st == 403, f"status={st}")
+
     print("\n== 前端托管检查（若已构建） ==")
     st, html = call("GET", "/", raw=True)
     if st == 200 and "<div id=\"root\"" in html:

@@ -241,7 +241,111 @@ CREATE TABLE IF NOT EXISTS final_contracts (
   finalized_by TEXT NOT NULL,
   finalized_at TEXT NOT NULL
 );
+
+-- --------------------------------------------------------------------------- #
+-- 续约 / 不续约通知办理（虚构约定；一切送达以对方模拟收件端确认收到为准）
+-- --------------------------------------------------------------------------- #
+CREATE TABLE IF NOT EXISTS renewal_terms (
+  contract_id TEXT PRIMARY KEY,
+  calendar TEXT NOT NULL DEFAULT 'hongji',
+  expiry_date TEXT NOT NULL,
+  window_start_day INTEGER NOT NULL DEFAULT 10,
+  window_end_day INTEGER NOT NULL DEFAULT 20,
+  delivery_rule TEXT NOT NULL DEFAULT '',
+  send_strategy TEXT NOT NULL DEFAULT 'early',
+  receiver_script_json TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS renewal_decisions (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT NOT NULL,
+  intent TEXT NOT NULL,
+  decided_by TEXT NOT NULL,
+  decided_on TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'proposed',
+  approved_by TEXT,
+  approved_at TEXT,
+  basis TEXT,
+  criteria_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_renewal_decisions_contract ON renewal_decisions(contract_id, created_at);
+CREATE TABLE IF NOT EXISTS renewal_notices (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT NOT NULL,
+  decision_id TEXT NOT NULL,
+  notice_no INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'approved_pending_send',
+  send_strategy TEXT NOT NULL,
+  planned_send_day INTEGER,
+  planned_send_date TEXT,
+  calendar TEXT NOT NULL,
+  expiry_date TEXT NOT NULL,
+  window_start_day INTEGER NOT NULL,
+  window_end_day INTEGER NOT NULL,
+  delivery_rule TEXT NOT NULL,
+  terms_version INTEGER NOT NULL,
+  criteria_json TEXT NOT NULL DEFAULT '{}',
+  risk_criteria_changed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS renewal_attempts (
+  id TEXT PRIMARY KEY,
+  notice_id TEXT NOT NULL,
+  contract_id TEXT NOT NULL,
+  attempt_no INTEGER NOT NULL,
+  sent_on TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  result_on TEXT,
+  receiver_result TEXT NOT NULL DEFAULT 'delivered',
+  status TEXT NOT NULL DEFAULT 'pending',
+  valid_delivery INTEGER NOT NULL DEFAULT 0,
+  window_start_day INTEGER NOT NULL,
+  window_end_day INTEGER NOT NULL,
+  calendar TEXT NOT NULL,
+  delivery_rule TEXT NOT NULL,
+  terms_version INTEGER NOT NULL,
+  receiver_note TEXT NOT NULL DEFAULT '',
+  criteria_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_renewal_attempts_notice ON renewal_attempts(notice_id, attempt_no);
+CREATE TABLE IF NOT EXISTS renewal_restoration_requests (
+  id TEXT PRIMARY KEY,
+  notice_id TEXT NOT NULL,
+  contract_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reason TEXT NOT NULL DEFAULT '',
+  requested_by TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  responded_by TEXT,
+  responded_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS renewal_outcomes (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT UNIQUE NOT NULL,
+  outcome TEXT NOT NULL,
+  adjudged_by TEXT NOT NULL,
+  adjudged_at TEXT NOT NULL,
+  basis_json TEXT NOT NULL DEFAULT '{}',
+  next_step TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 """
+
+RENEWAL_TABLES = (
+    "renewal_terms", "renewal_decisions", "renewal_notices", "renewal_attempts",
+    "renewal_restoration_requests", "renewal_outcomes",
+)
 
 
 def init_db(seed_story: bool = True) -> None:
@@ -258,6 +362,11 @@ def init_db(seed_story: bool = True) -> None:
         if seed_story and conn.execute("SELECT COUNT(*) FROM contracts").fetchone()[0] == 0:
             from . import services  # 延迟导入避免循环
             services.seed_story_contract(conn)
+            services.seed_renewal_contract(conn)
+        elif seed_story and conn.execute("SELECT COUNT(*) FROM renewal_terms").fetchone()[0] == 0:
+            # 已有合同但尚无任何续约约定：补一份“续约办理”示范合同（幂等，仅一次）
+            from . import services
+            services.seed_renewal_contract(conn)
         conn.commit()
     finally:
         conn.close()

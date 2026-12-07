@@ -18,14 +18,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import services as S
+from . import renewal as R
 from .db import ACCOUNTS_SEED, PROJECT_ROOT, init_db
 from .verifier import run_one, run_verification
 
 app = FastAPI(
     title="建设企业合同条款协商平台 API",
-    description="稳定条款身份 / 显式引用与具名变量 / 整稿与变更包双规范交换 / 内部法务私域 / 双方同稿接受快照绑定。"
-                "条款内容均为虚构商业约定，不推断真实法律效力，不调用电子签服务。",
-    version="1.0.0",
+    description="稳定条款身份 / 显式引用与具名变量 / 整稿与变更包双规范交换 / 内部法务私域 / 双方同稿接受快照绑定；"
+                "并含到期自动续约的不续约通知办理（工作日窗核算、送达判据与模拟收件端）。"
+                "条款内容均为虚构商业约定，不推断真实法律效力，不调用电子签服务，不接真实邮件。",
+    version="1.1.0",
 )
 
 
@@ -322,6 +324,120 @@ def finalize(cid: str, x_account_id: str | None = Header(default=None)) -> dict[
 @app.get("/api/contracts/{cid}/acceptances")
 def acceptances(cid: str, x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
     return {"acceptances": S.list_acceptances(_actor(x_account_id), cid)}
+
+
+# --------------------------------------------------------------------------- #
+# 续约 / 不续约通知办理
+# --------------------------------------------------------------------------- #
+@app.get("/api/renewal/calendars")
+def renewal_calendars() -> dict[str, Any]:
+    return {"calendars": {k: {"name": v["name"], "short": v["short"],
+                               "covered_months": v["covered_months"],
+                               "fictional_off_days": v["fictional_off_days"]}
+                          for k, v in R.CALENDARS.items()},
+            "strategies": R.STRATEGY_LABEL}
+
+
+@app.get("/api/renewal/calendar/{calendar}/month/{year}/{month}")
+def renewal_calendar_month(calendar: str, year: int, month: int) -> dict[str, Any]:
+    """预览某对方日历某月的对方工作日（工作日场景 / 预览页使用）。"""
+    days = R.month_workdays(calendar, year, month)
+    return {"calendar": calendar, "year": year, "month": month,
+            "workdays": [{"day": i, "date": d.isoformat(),
+                          "weekday": "一二三四五六日"[d.weekday()]} for i, d in enumerate(days, start=1)]}
+
+
+class RenewalPreviewBody(BaseModel):
+    calendar: str = "hongji"
+    expiry_date: str
+    window_start_day: int = 10
+    window_end_day: int = 20
+    send_strategy: str = "early"
+
+
+@app.post("/api/renewal/preview")
+def renewal_preview(body: RenewalPreviewBody, x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    _actor(x_account_id)
+    return {"plan": R.window_preview(body.calendar, body.expiry_date, body.window_start_day,
+                                     body.window_end_day, body.send_strategy)}
+
+
+@app.get("/api/contracts/{cid}/renewal")
+def renewal_get(cid: str, x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.renewal_overview(_actor(x_account_id), cid)
+
+
+@app.post("/api/contracts/{cid}/renewal/terms")
+def renewal_terms(cid: str, body: dict[str, Any], x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.upsert_terms(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/decision")
+def renewal_decision(cid: str, body: dict[str, Any], x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.business_decide(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/approve")
+def renewal_approve(cid: str, body: dict[str, Any] | None = None,
+                    x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.approve_decision(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/cancel-before-send")
+def renewal_cancel(cid: str, body: dict[str, Any] | None = None,
+                   x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.cancel_before_send(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/run-executor")
+def renewal_run_executor(cid: str, body: dict[str, Any] | None = None,
+                         x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.run_executor(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/receiver-tick")
+def renewal_receiver_tick(cid: str, body: dict[str, Any] | None = None,
+                          x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.receiver_tick(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/query-status")
+def renewal_query_status(cid: str, body: dict[str, Any] | None = None,
+                         x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.query_notice_status(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/resend")
+def renewal_resend(cid: str, body: dict[str, Any] | None = None,
+                   x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.resend_notice(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/request-restoration")
+def renewal_request_restoration(cid: str, body: dict[str, Any] | None = None,
+                                x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.request_restoration(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/restoration/{rid}/respond")
+def renewal_respond_restoration(cid: str, rid: str, body: dict[str, Any],
+                                x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.respond_restoration(_actor(x_account_id), cid, rid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/adjudicate")
+def renewal_adjudicate(cid: str, body: dict[str, Any], x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.adjudicate(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/correct")
+def renewal_correct(cid: str, body: dict[str, Any], x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.correct_terms(_actor(x_account_id), cid, body or {})
+
+
+@app.post("/api/contracts/{cid}/renewal/receiver-script")
+def renewal_receiver_script(cid: str, body: dict[str, Any], x_account_id: str | None = Header(default=None)) -> dict[str, Any]:
+    return R.set_receiver_script(_actor(x_account_id), cid, body or {})
 
 
 # --------------------------------------------------------------------------- #

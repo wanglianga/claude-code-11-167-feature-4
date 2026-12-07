@@ -132,4 +132,22 @@ export const api = {
   demoReset: () => request('POST', '/api/demo/reset', {}),
   demoVerify: () => request<any>('POST', '/api/demo/verify', {}),
   demoScenario: (name: string) => request<any>('POST', `/api/demo/scenario/${name}`, {}),
+
+  // 续约 / 不续约通知办理
+  renewalCalendars: () => request<any>('GET', '/api/renewal/calendars'),
+  renewalPreview: (body: any) => request<any>('POST', '/api/renewal/preview', body),
+  getRenewal: (cid: string) => request<any>('GET', `/api/contracts/${cid}/renewal`),
+  renewalSetTerms: (cid: string, body: any) => request<any>('POST', `/api/contracts/${cid}/renewal/terms`, body),
+  renewalDecide: (cid: string, body: any) => request<any>('POST', `/api/contracts/${cid}/renewal/decision`, body),
+  renewalApprove: (cid: string, body: any = {}) => request<any>('POST', `/api/contracts/${cid}/renewal/approve`, body),
+  renewalCancel: (cid: string, body: any = {}) => request<any>('POST', `/api/contracts/${cid}/renewal/cancel-before-send`, body),
+  renewalRunExecutor: (cid: string, body: any = {}) => request<any>('POST', `/api/contracts/${cid}/renewal/run-executor`, body),
+  renewalReceiverTick: (cid: string, body: any = {}) => request<any>('POST', `/api/contracts/${cid}/renewal/receiver-tick`, body),
+  renewalQueryStatus: (cid: string, body: any = {}) => request<any>('POST', `/api/contracts/${cid}/renewal/query-status`, body),
+  renewalResend: (cid: string, body: any = {}) => request<any>('POST', `/api/contracts/${cid}/renewal/resend`, body),
+  renewalRequestRestoration: (cid: string, body: any = {}) => request<any>('POST', `/api/contracts/${cid}/renewal/request-restoration`, body),
+  renewalRespondRestoration: (cid: string, rid: string, body: any) => request<any>('POST', `/api/contracts/${cid}/renewal/restoration/${rid}/respond`, body),
+  renewalAdjudicate: (cid: string, body: any) => request<any>('POST', `/api/contracts/${cid}/renewal/adjudicate`, body),
+  renewalCorrect: (cid: string, body: any) => request<any>('POST', `/api/contracts/${cid}/renewal/correct`, body),
+  renewalReceiverScript: (cid: string, body: any) => request<any>('POST', `/api/contracts/${cid}/renewal/receiver-script`, body),
 }

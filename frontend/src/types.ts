@@ -26,6 +26,7 @@ export interface ContractSummary {
   unread_count: number
   readiness_ready: boolean
   current_hash: string
+  renewal?: RenewalBadge
 }
 
 export interface ClauseRow {
@@ -356,4 +357,128 @@ export interface ScenarioEntry {
   checks: ScenarioCheck[]
   error?: { type: string; message: string; trace?: string } | null
   result?: any
+}
+
+/* ---------- 续约 / 不续约通知办理 ---------- */
+export interface RenewalWindowDay {
+  day: number
+  date: string
+  weekday: string
+  in_window: boolean
+  is_planned_send: boolean
+  is_window_start: boolean
+  is_window_end: boolean
+}
+
+export interface RenewalPlan {
+  calendar: string
+  calendar_name: string
+  expiry: string
+  window_start_day: number
+  window_end_day: number
+  window_start: string
+  window_end: string
+  window_days: RenewalWindowDay[]
+  strategy: 'early' | 'late'
+  strategy_label: string
+  planned_send_day: number
+  planned_send_date: string
+  planned_send_desc: string
+  delivery_deadline: string
+  delivery_rule: string
+  terms_version: number
+}
+
+export interface RenewalTerms {
+  contract_id: string
+  calendar: string
+  expiry_date: string
+  window_start_day: number
+  window_end_day: number
+  delivery_rule: string
+  send_strategy: 'early' | 'late'
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+export interface RenewalDecision {
+  id: string
+  intent: 'renew' | 'non_renew'
+  status: string
+  decided_by: string
+  decided_by_name?: string
+  decided_on: string
+  note: string
+  approved_by?: string | null
+  approved_by_name?: string
+  approved_at?: string | null
+  basis?: string | null
+}
+
+export interface RenewalAttempt {
+  id: string
+  attempt_no: number
+  sent_on: string
+  result_on: string | null
+  receiver_result: 'delivered' | 'refused' | 'unknown' | string
+  status: 'pending' | 'delivered' | 'refused' | 'unknown' | string
+  valid_delivery: number
+  receiver_note?: string
+  terms_version: number
+}
+
+export interface RenewalNotice {
+  id: string
+  notice_no: number
+  status: string
+  send_strategy: 'early' | 'late'
+  strategy_label: string
+  planned_send_day: number
+  planned_send_date: string
+  calendar: string
+  expiry_date: string
+  window_start_day: number
+  window_end_day: number
+  delivery_rule: string
+  terms_version: number
+  risk_criteria_changed: number
+  attempts: RenewalAttempt[]
+  valid_delivery_attempt: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface RenewalRestoration {
+  id: string
+  notice_id: string
+  status: 'pending' | 'agreed' | 'refused' | string
+  reason: string
+  requested_at: string
+  responded_at?: string | null
+}
+
+export interface RenewalOverview {
+  view: 'renewal'
+  role: Role
+  contract: { id: string; code: string; title: string; party_a: string; party_b: string; status: string }
+  terms: RenewalTerms | null
+  plan: RenewalPlan | null
+  decision: (RenewalDecision & { criteria_json?: any }) | null
+  notice: RenewalNotice | null
+  restoration_requests: RenewalRestoration[]
+  outcome: { outcome: string; next_step: string; basis: any; adjudged_at: string } | null
+  strategy_default: 'early' | 'late'
+  strategy_label: Record<string, string>
+  calendars: Record<string, { name: string; short: string }>
+  boundary_notice: string
+}
+
+export interface RenewalBadge {
+  has_terms: boolean
+  expiry_date?: string
+  notice_status?: string | null
+  intent?: string | null
+  decision_status?: string | null
+  outcome?: string | null
 }
